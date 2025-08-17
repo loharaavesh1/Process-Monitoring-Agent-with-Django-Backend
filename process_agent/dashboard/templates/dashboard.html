@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+
+{% block content %}
+<div class="container mt-4">
+    <h2 class="mb-4">Systems Dashboard</h2>
+
+    <!-- Systems List -->
+    <div class="card mb-4">
+        <div class="card-header">Available Systems</div>
+        <div class="card-body">
+            <ul id="systemsList" class="list-group"></ul>
+        </div>
+    </div>
+
+    <!-- System Info -->
+    <div id="systemInfoCard" class="card mb-4 d-none">
+        <div class="card-header">System Information</div>
+        <div class="card-body">
+            <table class="table table-bordered" id="systemInfoTable"></table>
+        </div>
+    </div>
+
+    <!-- Processes -->
+    <div id="processesCard" class="card d-none">
+        <div class="card-header">Running Processes</div>
+        <div class="card-body">
+            <table class="table table-striped">
+                <thead>
+                    <tr>
+                        <th></th>
+                        <th>PID</th>
+                        <th>Name</th>
+                        <th>CPU %</th>
+                        <th>Memory %</th>
+                    </tr>
+                </thead>
+                <tbody id="processesTable"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+    // Load systems list
+    fetch("/dashboard/systems_list/")
+        .then(response => response.json())
+        .then(data => {
+            let systemsList = document.getElementById("systemsList");
+            systemsList.innerHTML = "";
+            data.systems.forEach(system => {
+                let li = document.createElement("li");
+                li.className = "list-group-item d-flex justify-content-between align-items-center";
+                li.innerHTML = `
+                    ${system.username} (${system.hostname})
+                    <div>
+                        <button class="btn btn-sm btn-info me-2" onclick="loadSystemInfo(${system.id})">System Info</button>
+                        <button class="btn btn-sm btn-primary" onclick="loadProcesses(${system.id})">Processes</button>
+                    </div>
+                `;
+                systemsList.appendChild(li);
+            });
+        });
+});
+
+// Load system info
+function loadSystemInfo(systemId) {
+    fetch(`/dashboard/system_info/${systemId}/`)
+        .then(response => response.json())
+        .then(data => {
+            let table = document.getElementById("systemInfoTable");
+            table.innerHTML = "";
+            for (let key in data) {
+                let row = `<tr><th>${key}</th><td>${data[key]}</td></tr>`;
+                table.innerHTML += row;
+            }
+            document.getElementById("systemInfoCard").classList.remove("d-none");
+        });
+}
+
+// Load processes with hierarchy
+function loadProcesses(systemId) {
+    fetch(`/dashboard/system_processes/${systemId}/`)
+        .then(response => response.json())
+        .then(data => {
+            let processesTable = document.getElementById("processesTable");
+            processesTable.innerHTML = "";
+            renderProcessRows(data.processes, processesTable, 0);
+            document.getElementById("processesCard").classList.remove("d-none");
+        });
+}
+
+// Recursive renderer
+function renderProcessRows(processes, container, level, parentPid = null) {
+    processes.forEach(proc => {
+        let tr = document.createElement("tr");
+
+        // Add CSS class if child
+        if (parentPid) {
+            tr.classList.add(`child-of-${parentPid}`, "d-none");
+        }
+
+        // Arrow cell
+        let toggleCell = document.createElement("td");
+        if (proc.children && proc.children.length > 0) {
+            toggleCell.innerHTML = `<span class="toggle-arrow" style="cursor:pointer;">▶</span>`;
+            toggleCell.onclick = function () {
+                let childRows = container.querySelectorAll(`.child-of-${proc.pid}`);
+                let isHidden = childRows[0]?.classList.contains("d-none");
+
+                childRows.forEach(row => {
+                    if (isHidden) {
+                        row.classList.remove("d-none");
+                    } else {
+                        row.classList.add("d-none");
+                        // also collapse grandchildren
+                        let grandchildren = container.querySelectorAll(`.child-of-${row.dataset.pid}`);
+                        grandchildren.forEach(grand => grand.classList.add("d-none"));
+                        let arrow = row.querySelector(".toggle-arrow");
+                        if (arrow) arrow.innerHTML = "▶";
+                    }
+                });
+
+                // change arrow
+                let arrow = toggleCell.querySelector(".toggle-arrow");
+                arrow.innerHTML = isHidden ? "▼" : "▶";
+            };
+        }
+        tr.appendChild(toggleCell);
+
+        // Process details
+        let pidCell = document.createElement("td");
+        pidCell.textContent = proc.pid;
+        tr.appendChild(pidCell);
+
+        let nameCell = document.createElement("td");
+        nameCell.style.paddingLeft = `${level * 20}px`;
+        nameCell.textContent = proc.name;
+        tr.appendChild(nameCell);
+
+        let cpuCell = document.createElement("td");
+        cpuCell.textContent = proc.cpu_percent ?? 0;
+        tr.appendChild(cpuCell);
+
+        let memCell = document.createElement("td");
+        memCell.textContent = proc.memory_percent?.toFixed(2) ?? 0;
+        tr.appendChild(memCell);
+
+        tr.dataset.pid = proc.pid;
+        container.appendChild(tr);
+
+        // Recursively render children (hidden by default)
+        if (proc.children && proc.children.length > 0) {
+            renderProcessRows(proc.children, container, level + 1, proc.pid);
+        }
+    });
+}
+
+</script>
+{% endblock %}

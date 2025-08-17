@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Process Dashboard</title>
+  <style>
+    body { font-family: Arial, sans-serif; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border: 1px solid #ccc; padding: 8px; }
+    .toggle { cursor: pointer; }
+    .child { display: none; }
+  </style>
+</head>
+<body>
+  <h1>Process Dashboard</h1>
+  <table id="process-table">
+    <thead>
+      <tr><th>PID</th><th>Name</th><th>Parent PID</th></tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+<script>
+async function loadProcesses() {
+  let res = await fetch("/api/snapshot/");
+  let data = await res.json();
+  let tbody = document.querySelector("#process-table tbody");
+  tbody.innerHTML = "";
+  
+  function renderProcess(proc, level=0) {
+    let tr = document.createElement("tr");
+    tr.innerHTML = `
+      <td>${"—".repeat(level)} ${proc.pid}</td>
+      <td>${proc.name}</td>
+      <td>${proc.ppid}</td>
+    `;
+    tbody.appendChild(tr);
+    if (proc.children) {
+      proc.children.forEach(child => renderProcess(child, level+1));
+    }
+  }
+  
+  data.process_tree.forEach(p => renderProcess(p));
+}
+loadProcesses();
+</script>
+</body>
+</html>
